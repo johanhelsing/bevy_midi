@@ -1,5 +1,4 @@
 use bevy::{
-    color::palettes::basic::{GREEN, RED},
     log::{Level, LogPlugin},
     prelude::*,
 };
@@ -25,6 +24,7 @@ fn main() {
             client_name: "input",
             ..default()
         })
+        .init_resource::<UiState>()
         .add_plugins(DefaultPlugins.set(LogPlugin {
             level: Level::WARN,
             filter: "bevy_midi=debug".to_string(),
@@ -41,6 +41,7 @@ fn main() {
                 show_ports,
                 show_connection,
                 show_last_message,
+                update_ui_text,
             ),
         )
         .run();
@@ -71,41 +72,59 @@ fn disconnect(keys: Res<ButtonInput<KeyCode>>, input: Res<MidiInput>) {
 #[derive(Component)]
 pub struct Instructions;
 
-fn show_ports(input: Res<MidiInput>, mut instructions: Query<&mut Text, With<Instructions>>) {
+// Add a resource to track the UI state
+#[derive(Resource, Default)]
+struct UiState {
+    ports: String,
+    connection_status: String,
+    last_message: String,
+    is_connected: bool,
+}
+
+fn update_ui_text(ui_state: Res<UiState>, mut instructions: Query<&mut Text, With<Instructions>>) {
+    if ui_state.is_changed() {
+        if let Ok(mut text) = instructions.single_mut() {
+            let content = format!(
+                "INSTRUCTIONS \n\
+                R - Refresh ports \n\
+                0 to 9 - Connect to port \n\
+                Escape - Disconnect from current port \n\
+                \n\
+                {}\n\
+                {}\n\
+                {}",
+                ui_state.ports, ui_state.connection_status, ui_state.last_message
+            );
+            **text = content;
+        }
+    }
+}
+
+fn show_ports(input: Res<MidiInput>, mut ui_state: ResMut<UiState>) {
     if input.is_changed() {
-        let text_section = &mut instructions.single_mut().sections[1];
-        text_section.value = "Available input ports:\n\n".to_string();
+        let mut ports_content = "Available input ports:\n\n".to_string();
         for (i, (name, _)) in input.ports().iter().enumerate() {
-            text_section
-                .value
-                .push_str(format!("Port {:?}: {:?}\n", i, name).as_str());
+            ports_content.push_str(&format!("Port {:?}: {:?}\n", i, name));
         }
+        ui_state.ports = ports_content;
     }
 }
 
-fn show_connection(
-    connection: Res<MidiInputConnection>,
-    mut instructions: Query<&mut Text, With<Instructions>>,
-) {
+fn show_connection(connection: Res<MidiInputConnection>, mut ui_state: ResMut<UiState>) {
     if connection.is_changed() {
-        let text_section = &mut instructions.single_mut().sections[2];
         if connection.is_connected() {
-            text_section.value = "Connected\n".to_string();
-            text_section.style.color = GREEN.into();
+            ui_state.connection_status = "Connected".to_string();
+            ui_state.is_connected = true;
         } else {
-            text_section.value = "Disconnected\n".to_string();
-            text_section.style.color = RED.into();
+            ui_state.connection_status = "Disconnected".to_string();
+            ui_state.is_connected = false;
         }
     }
 }
 
-fn show_last_message(
-    mut midi_data: EventReader<MidiData>,
-    mut instructions: Query<&mut Text, With<Instructions>>,
-) {
+fn show_last_message(mut midi_data: EventReader<MidiData>, mut ui_state: ResMut<UiState>) {
     for data in midi_data.read() {
-        let text_section = &mut instructions.single_mut().sections[3];
-        text_section.value = format!(
+        ui_state.last_message = format!(
             "Last Message: {} - {:?}",
             if data.message.is_note_on() {
                 "NoteOn"
@@ -120,49 +139,27 @@ fn show_last_message(
 }
 
 fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
-    commands.spawn(Camera2dBundle::default());
+    commands.spawn(Camera2d);
 
     commands.spawn((
-        TextBundle {
-            text: Text {
-                sections: vec![
-                    TextSection::new(
-                        "INSTRUCTIONS \n\
-                        R - Refresh ports \n\
-                        0 to 9 - Connect to port \n\
-                        Escape - Disconnect from current port \n",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 30.0,
-                            color: Color::WHITE,
-                        },
-                    ),
-                    TextSection::from_style(TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                        font_size: 30.0,
-                        color: Color::BLACK,
-                    }),
-                    TextSection::new(
-                        "Disconnected\n",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 30.0,
-                            color: RED.into(),
-                        },
-                    ),
-                    TextSection::new(
-                        "Last Message:",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 30.0,
-                            color: Color::BLACK,
-                        },
-                    ),
-                ],
-                ..Default::default()
-            },
+        Text::new(
+            "INSTRUCTIONS \n\
+            R - Refresh ports \n\
+            0 to 9 - Connect to port \n\
+            Escape - Disconnect from current port \n\
+            \n\
+            Available input ports:\n\n\
+            \n\
+            Disconnected\n\
+            \n\
+            Last Message:",
+        ),
+        TextFont {
+            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+            font_size: 30.0,
             ..default()
         },
+        TextColor(Color::WHITE),
         Instructions,
     ));
 }

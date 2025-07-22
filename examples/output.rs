@@ -1,7 +1,4 @@
-use bevy::{
-    color::palettes::basic::{GREEN, RED},
-    prelude::*,
-};
+use bevy::prelude::*;
 use bevy_midi::prelude::*;
 
 const KEY_PORT_MAP: [(KeyCode, usize); 10] = [
@@ -27,12 +24,20 @@ const KEY_NOTE_MAP: [(KeyCode, u8); 7] = [
     (KeyCode::KeyG, 67),
 ];
 
+// Add a resource to track the UI state
+#[derive(Resource, Default)]
+struct UiState {
+    ports: String,
+    connection_status: String,
+}
+
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins)
         .insert_resource(MidiOutputSettings {
             port_name: "output",
         })
+        .init_resource::<UiState>()
         .add_plugins(MidiOutputPlugin)
         .add_systems(
             Update,
@@ -43,6 +48,7 @@ fn main() {
                 play_notes,
                 show_ports,
                 show_connection,
+                update_ui_text,
             ),
         )
         .add_systems(Startup, setup)
@@ -85,71 +91,66 @@ fn play_notes(input: Res<ButtonInput<KeyCode>>, output: Res<MidiOutput>) {
 #[derive(Component)]
 pub struct Instructions;
 
-fn show_ports(output: Res<MidiOutput>, mut instructions: Query<&mut Text, With<Instructions>>) {
-    if output.is_changed() {
-        let text_section = &mut instructions.single_mut().sections[1];
-        text_section.value = "Available output ports:\n\n".to_string();
-        for (i, (name, _)) in output.ports().iter().enumerate() {
-            text_section
-                .value
-                .push_str(format!("Port {:?}: {:?}\n", i, name).as_str());
+fn update_ui_text(ui_state: Res<UiState>, mut instructions: Query<&mut Text, With<Instructions>>) {
+    if ui_state.is_changed() {
+        if let Ok(mut text) = instructions.single_mut() {
+            let content = format!(
+                "INSTRUCTIONS \n\
+                R - Refresh ports \n\
+                A to G - Play note \n\
+                0 to 9 - Connect to port \n\
+                Escape - Disconnect from current port \n\
+                \n\
+                {}\n\
+                {}",
+                ui_state.ports, ui_state.connection_status
+            );
+            **text = content;
         }
     }
 }
 
-fn show_connection(
-    connection: Res<MidiOutputConnection>,
-    mut instructions: Query<&mut Text, With<Instructions>>,
-) {
+fn show_ports(output: Res<MidiOutput>, mut ui_state: ResMut<UiState>) {
+    if output.is_changed() {
+        let mut ports_content = "Available output ports:\n\n".to_string();
+        for (i, (name, _)) in output.ports().iter().enumerate() {
+            ports_content.push_str(&format!("Port {:?}: {:?}\n", i, name));
+        }
+        ui_state.ports = ports_content;
+    }
+}
+
+fn show_connection(connection: Res<MidiOutputConnection>, mut ui_state: ResMut<UiState>) {
     if connection.is_changed() {
-        let text_section = &mut instructions.single_mut().sections[2];
         if connection.is_connected() {
-            text_section.value = "Connected".to_string();
-            text_section.style.color = GREEN.into();
+            ui_state.connection_status = "Connected".to_string();
         } else {
-            text_section.value = "Disconnected".to_string();
-            text_section.style.color = RED.into();
+            ui_state.connection_status = "Disconnected".to_string();
         }
     }
 }
 
 fn setup(mut commands: Commands, asset_server: Res<AssetServer>) {
-    commands.spawn(Camera2dBundle::default());
+    commands.spawn(Camera2d);
 
     commands.spawn((
-        TextBundle {
-            text: Text {
-                sections: vec![
-                    TextSection::new(
-                        "INSTRUCTIONS \n\
-                    R - Refresh ports \n\
-                    A to G - Play note \n\
-                    0 to 9 - Connect to port \n\
-                    Escape - Disconnect from current port \n",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 30.0,
-                            color: Color::WHITE,
-                        },
-                    ),
-                    TextSection::from_style(TextStyle {
-                        font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                        font_size: 30.0,
-                        color: Color::BLACK,
-                    }),
-                    TextSection::new(
-                        "Disconnected",
-                        TextStyle {
-                            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
-                            font_size: 30.0,
-                            color: RED.into(),
-                        },
-                    ),
-                ],
-                ..Default::default()
-            },
+        Text::new(
+            "INSTRUCTIONS \n\
+            R - Refresh ports \n\
+            A to G - Play note \n\
+            0 to 9 - Connect to port \n\
+            Escape - Disconnect from current port \n\
+            \n\
+            Available output ports:\n\n\
+            \n\
+            Disconnected",
+        ),
+        TextFont {
+            font: asset_server.load("fonts/FiraSans-Bold.ttf"),
+            font_size: 30.0,
             ..default()
         },
+        TextColor(Color::WHITE),
         Instructions,
     ));
 }
